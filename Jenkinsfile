@@ -1,9 +1,6 @@
+
 pipeline {
     agent any
-
-    tools {
-        SonarRunner 'SonarScanner'
-    }
 
     options {
         disableConcurrentBuilds()
@@ -13,6 +10,7 @@ pipeline {
         DOCKERHUB_REPO = 'abhaykiran/python-devsecops-demo'
         IMAGE_TAG = "${BUILD_NUMBER}"
         SONAR_PROJECT_KEY = 'python-devsecops-demo'
+        SCANNER_HOME = tool 'SonarScanner'
     }
 
     stages {
@@ -26,10 +24,10 @@ pipeline {
             steps {
                 withSonarQubeEnv('SonarQube') {
                     sh '''
-                        sonar-scanner \\
-                          -Dsonar.projectKey=$SONAR_PROJECT_KEY \\
-                          -Dsonar.sources=. \\
-                          -Dsonar.exclusions=**/__pycache__/** \\
+                        ${SCANNER_HOME}/bin/sonar-scanner \
+                          -Dsonar.projectKey=$SONAR_PROJECT_KEY \
+                          -Dsonar.sources=. \
+                          -Dsonar.exclusions=**/__pycache__/** \
                           -Dsonar.sourceEncoding=UTF-8
                     '''
                 }
@@ -47,8 +45,8 @@ pipeline {
         stage('Docker Build') {
             steps {
                 sh '''
-                    docker build \\
-                      -t $DOCKERHUB_REPO:$IMAGE_TAG \\
+                    docker build \
+                      -t $DOCKERHUB_REPO:$IMAGE_TAG \
                       -t $DOCKERHUB_REPO:latest .
                 '''
             }
@@ -58,10 +56,11 @@ pipeline {
             steps {
                 sh '''
                     echo "Starting Trivy image scan..."
-                    trivy image \\
-                      --exit-code 1 \\
-                      --severity HIGH,CRITICAL \\
-                      --no-progress \\
+
+                    trivy image \
+                      --exit-code 1 \
+                      --severity HIGH,CRITICAL \
+                      --no-progress \
                       $DOCKERHUB_REPO:$IMAGE_TAG
                 '''
             }
@@ -78,12 +77,14 @@ pipeline {
                 ]) {
                     sh '''
                         set +x
-                        echo "$DOCKER_PASS" | docker login \\
-                          --username "$DOCKER_USER" \\
+
+                        echo "$DOCKER_PASS" | docker login \
+                          --username "$DOCKER_USER" \
                           --password-stdin
 
                         docker push $DOCKERHUB_REPO:$IMAGE_TAG
                         docker push $DOCKERHUB_REPO:latest
+
                         docker logout
                     '''
                 }
@@ -95,9 +96,11 @@ pipeline {
         success {
             echo 'All security checks passed. Image pushed successfully.'
         }
+
         failure {
-            echo 'Pipeline failed. The image was not pushed by this pipeline.'
+            echo 'Pipeline failed. Check the failed stage.'
         }
+
         always {
             sh 'docker image prune -f || true'
         }
